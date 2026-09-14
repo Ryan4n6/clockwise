@@ -120,6 +120,20 @@ private:
   // behaviour exactly: rebuild everything, replay every scroll.
   String _lastFace;
 
+  // Is the panel showing a SPLASH rather than the document? (clockwise#19)
+  //
+  // The etag skip in refetchCanvas() exists so an unchanged document does not
+  // repaint the panel 288 times a day, and it had no idea what was actually on
+  // screen. So anything that painted over the face stayed there for as long as
+  // the etag was stable, and a HOLDING face does not rotate: gameday at kickoff
+  // or a weather alert owns the panel and its document can go unchanged for
+  // hours. Ryan watched a red error splash sit through seven consecutive healthy
+  // polls.
+  //
+  // With this the skip means "the document has not changed AND the panel is
+  // showing that document", which is what it always meant to mean.
+  bool _showingSplash = false;
+
   // Scroller state carried across a same-face repaint, handed from
   // refetchCanvas() to buildScrollers() through clockfaceSetup(), which has no
   // parameters to thread it through. Empty on every other path.

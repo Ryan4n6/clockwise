@@ -36,11 +36,24 @@ void Clockface::setup(CWDateTime *dateTime)
     DBG("CF9 clockfaceSetup done");
   } else {
     DBG("CF7 deser FAILED");
+    // RETRY IN 15 SECONDS, NOT 30 MINUTES (clockwise#19). Without these two
+    // lines _lastFetchMillis stays 0 and _refreshMs keeps its declared default
+    // of CANVAS_DEFAULT_REFRESH_MS, because clockfaceSetup() is what reads the
+    // document's own `refresh` and it never ran. update() then waits half an
+    // hour before trying again, with a red error splash on the wall the whole
+    // time. Every OTA flash reboots the device, so one bad fetch at boot is all
+    // it takes.
+    _lastFetchMillis = millis();
+    _refreshMs = CANVAS_MIN_REFRESH_MS;
   }
 }
 
 void Clockface::drawSplashScreen(uint16_t color, const char *msg) {
-  
+
+  // Whatever this is, it is not the document (clockwise#19). Cleared by
+  // clockfaceSetup() once the real face is back on the panel.
+  _showingSplash = true;
+
   Locator::getDisplay()->fillRect(0, 0, 64, 64, 0);
   Locator::getDisplay()->drawBitmap(19, 18, CW_ICON_CANVAS, 27, 32, color);
   
@@ -85,11 +98,18 @@ void Clockface::refetchCanvas()
     // _spriteReference index still points at what it did before, and
     // CustomSprite holds an index rather than a pointer into `doc`.
     const char *etag = doc["etag"] | "";
-    if (etag[0] != '\0' && _lastEtag == etag)
+    //
+    // `!_showingSplash` is the third condition and it is load bearing
+    // (clockwise#19). Without it the skip only knows the document has not
+    // changed, not that the panel is showing that document, so an error splash
+    // painted over the face survived every healthy poll for as long as the etag
+    // held. A holding face holds for hours.
+    if (etag[0] != '\0' && _lastEtag == etag && !_showingSplash)
     {
       DBG("CF11 canvas refetch OK, unchanged, no repaint");
       return;
     }
+    if (_showingSplash) DBG("CF14 repainting over a splash");
     _lastEtag = etag;
 
     // Rotation decision 3: a scroll replays on a change of FACE, not on a change
@@ -447,6 +467,11 @@ void Clockface::clockfaceSetup()
   // renderElements() above, which has already drawn every element's first
   // frame (clipped, for anything carrying a "w").
   buildScrollers();
+
+  // The document is on the panel, so whatever splash was there is gone. Last,
+  // not first: an exception or a panic part way through this leaves the flag set
+  // and the next poll tries again, which is the safe direction.
+  _showingSplash = false;
 }
 
 void Clockface::createSprites()
