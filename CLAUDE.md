@@ -114,7 +114,36 @@ See `CHECKLIST.md` — manual today. Cutting a `releases/1.x.x` branch triggers 
 
 ## Known device
 
-Ryan's clock is at `192.168.1.245`. Settings UI: http://192.168.1.245/. Running `1.4.2` / `CW_TICKER` on `cw-cf-0x07` (Canvas), pointed at the panel worker. The worker rotates four faces (moon, weather, agenda, gameday) on five minute slots, with anything at urgency 5 or over holding the panel instead; the note here that weather rests permanently is obsolete as of moon-canvas#12, which added the time term the resolver never had. `CW_TICKER` carries clockwise#15 (scroller state survives a content change when the document's `face` is unchanged), clockwise#16 (renderText erases the PREVIOUS extent, so a narrowing string cannot leave a ghost), clockwise#17 (`GET /measure`) and clockwise#18 (`SCROLL_TICKER`).
+Ryan's clock is at `192.168.1.245`. Settings UI: http://192.168.1.245/. Running `1.4.2` / `CW_SPLASHFIX` on `cw-cf-0x07` (Canvas), pointed at the panel worker. The worker rotates four faces (moon, weather, agenda, gameday) on five minute slots, with anything at urgency 5 or over holding the panel instead; the note here that weather rests permanently is obsolete as of moon-canvas#12, which added the time term the resolver never had. `CW_SPLASHFIX` carries clockwise#15 (scroller state survives a content change when the document's `face` is unchanged), clockwise#16 (renderText erases the PREVIOUS extent, so a narrowing string cannot leave a ghost), clockwise#17 (`GET /measure`), clockwise#18 (`SCROLL_TICKER`) and clockwise#19 (an error splash can no longer stick).
+
+**A splash on the panel is not always a live failure.** The etag skip used to ask
+only whether the DOCUMENT had changed, so anything painted over the face survived
+every healthy poll for as long as the etag held, and a holding face (gameday at
+kickoff, a weather alert) holds for hours. Fixed in #19: the skip now also asks
+whether the panel is showing that document, and logs `CF14 repainting over a
+splash` when it overrides. A boot time fetch failure also used to wait 30 minutes
+before retrying, because `setup()` stamps the fetch clock only on success and
+`_refreshMs` keeps its 30 minute default until `clockfaceSetup()` runs. It retries
+at `CANVAS_MIN_REFRESH_MS` now.
+
+**Read the UDP beacon before theorising about the panel.** `DBG()` sends every
+decision point to the pi-hole on :5005, and a listener there is the difference
+between knowing and guessing:
+
+```bash
+ssh pi@100.105.25.23 "timeout 180 python3 -c \"
+import socket,time
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+s.bind(('0.0.0.0',5005)); s.settimeout(175); t0=time.time()
+while time.time()-t0<175:
+    d,a=s.recvfrom(2048); print('%5.1f %s'%(time.time()-t0,d.decode()),flush=True)
+\""
+```
+
+Use python, not `nc -ul`, which locks to the first packet and then goes silent.
+Capture longer than one refresh interval, and longer than a rotation slot (5 min)
+if you need to see a repaint: a window that catches only unchanged polls tells you
+nothing about the path that actually paints.
 
 **There are three scroll modes and only one of them is what you want.** `once` runs a single pass and then PARKS at the head, so a long line spends the rest of its life showing its own first 62px, which on a wall is indistinguishable from being truncated. `loop` is a ping-pong. `ticker` is Times Square: one direction, wrapping, forever, and it works by drawing the string twice, `textW + SCROLL_TICKER_GAP` apart, so the frame at `-pitch` is pixel identical to the frame at `0` and the seam is invisible. Every face in moon-canvas uses `ticker`. `once` and `loop` stay for hand written documents and are exercised by `/hostile.json`. The `192.168.1.44` address in earlier notes is stale.
 
