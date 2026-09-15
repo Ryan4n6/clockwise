@@ -6,13 +6,17 @@
 #include "CWWebServer.h"
 #include "StatusController.h"
 #include <WiFiManager.h>
+#include <NetGrace.h>
 
 ImprovWiFi improvSerial(&Serial);
 
 struct WiFiController
 {
-  long elapsedTimeOffline = 0;
-  bool connectionSucessfulOnce;
+  // uint32_t, not long: see NetGrace.h on the millis() rollover.
+  uint32_t elapsedTimeOffline = 0;
+  // Read by main.cpp's loop to gate clockface->update(), so it stays. It is
+  // explicitly false now; it had no initialiser at all.
+  bool connectionSucessfulOnce = false;
 
   static void onImprovWiFiErrorCb(ImprovTypes::Error err)
   {
@@ -35,20 +39,25 @@ struct WiFiController
     }
   }
 
+  // The arithmetic lives in NetGrace.h so it can be host tested, because it was
+  // wrong for months in the direction hardest to notice (clockwise#10): the
+  // stamp that starts the five minute clock was guarded on
+  // `!connectionSucessfulOnce`, which is false forever after the first
+  // successful connect, so the clock stayed parked at the 0 the success branch
+  // left it at and `millis() - 0 > 5 min` was true for any device up five
+  // minutes. The FIRST dropped poll rebooted the wall. There was no grace at all.
   bool isConnected()
   {
-    if (improvSerial.isConnected()) {
-      elapsedTimeOffline = 0;
-      return true;
-    } else {
-      if (elapsedTimeOffline == 0 && !connectionSucessfulOnce)
-        elapsedTimeOffline = millis();
-      
-      if ((millis() - elapsedTimeOffline) > 1000 * 60 * 5)  // restart if clockface is not showed and is 5min offline 
-        StatusController::getInstance()->forceRestart();
+    const bool online = improvSerial.isConnected();
+    NetGraceResult g = netGrace(online, (uint32_t)millis(), elapsedTimeOffline);
+    elapsedTimeOffline = g.offlineSinceMs;
 
-      return false;
+    if (g.restart) {
+      Serial.printf("[WiFi] offline for %lu ms, restarting\n",
+                    (unsigned long)(millis() - g.offlineSinceMs));
+      StatusController::getInstance()->forceRestart();
     }
+    return online;
   }
 
   static void handleImprovWiFi()
