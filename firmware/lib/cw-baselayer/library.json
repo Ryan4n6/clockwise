@@ -1,0 +1,7 @@
+{
+  "name": "cw-baselayer",
+  "version": "1.0.0",
+  "description": "Pure arithmetic for the canvas clockface's base layer: transition order and sprite compositing. No Arduino dependency so it unit-tests on the host.",
+  "frameworks": "*",
+  "platforms": "*"
+}

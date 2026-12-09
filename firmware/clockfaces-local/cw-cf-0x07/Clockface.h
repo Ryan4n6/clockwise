@@ -16,6 +16,7 @@
 #include "fonts/atari.h"
 #include "fonts/hour8pt7b.h"
 #include "fonts/minute7pt7b.h"
+#include "BaseLayer.h"
 #include "PNGRender.h"
 #include "CustomSprite.h"
 #include "CWHttpClient.h"
@@ -133,6 +134,16 @@ private:
   // With this the skip means "the document has not changed AND the panel is
   // showing that document", which is what it always meant to mean.
   bool _showingSplash = false;
+
+  // The base layer (clockwise#21): the copy of the panel everything but a
+  // sprite is drawn through. nullptr when its 8 KB could not be had, and then
+  // every path below is the one it was before the layer existed.
+  BaseLayer *_layer = nullptr;
+
+  // Did the document that is about to be drawn change the FACE? Only then does
+  // its `transition` run; a change of content on the same face is shown at
+  // once. True at boot: the first face arrives over the "Downloading" splash.
+  bool _faceChanged = true;
 
   // Scroller state carried across a same-face repaint, handed from
   // refetchCanvas() to buildScrollers() through clockfaceSetup(), which has no

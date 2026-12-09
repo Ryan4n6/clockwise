@@ -75,10 +75,49 @@ That is why the moon face used to have to drop the panel to 4-bit (a posterized
   letters in a `text` element paints literal `\W\A\X...` on the panel.
 - Colors are RGB565.
 
+- **`transition`** (clockwise#21): how a new face arrives, `"wipe"`, `"dissolve"`
+  or a cut for anything else, a missing key included. See "The base layer" below.
+
 Firmware limits: a PNG must decode to <=1024 bytes, image width <=64, and the
 JSON document buffer is 6144 bytes (`static DynamicJsonDocument doc` in
 `Clockface.cpp`). Serve with an explicit `content-length`; the ESP32 reads the
 raw body after the headers and cannot decode chunked transfer-encoding.
+
+## The base layer: transitions and see-through sprites (clockwise#21)
+
+The HUB75 driver is write only. Once a pixel is on the panel nothing can read
+it back, so until this the clockface could not know what a sprite was standing
+on, and the only way to show a new document was `fillRect` the whole panel and
+draw again: a blink at every one.
+
+`BaseLayer` (`BaseLayer.h`) is an 8 KB RGB565 copy of everything the clockface
+has drawn EXCEPT sprites. It is an `Adafruit_GFX`, handed to `Locator` in the
+panel's place, so every existing draw call goes through it unchanged.
+
+| What | How |
+| --- | --- |
+| A new document | drawn into the copy off screen (`setLive(false)`), then `show()`n. Nothing is cleared, so a pixel that does not change is written with the value it already has. |
+| A new FACE | `show()` runs the document's `transition`: `"wipe"` (a column at a time, 64 x 5 ms), `"dissolve"` (4096 pixels in 16 handfuls, 18 ms apart, in LFSR order), anything else a cut. |
+| New content, same face | always a cut. The weather ticking a degree changes the digits and nothing else. |
+| A sprite frame | drawn on the PANEL, never into the copy. Opaque pixels are the sprite's; see-through ones (a palette PNG's `tRNS`) are put back from the copy, which also rubs out the last frame. |
+| A sprite that moved | its old rectangle is `restore()`d from the copy, not filled with `bgColor`. |
+
+- **It is made in `Clockface::setup()`**, after WiFi and NTP, never as a static
+  or in the constructor: its 8 KB must come out of what the network left.
+- **If the 8 KB is not there, nothing is installed** and every path is the one
+  it was (clear and redraw, opaque sprites). The boot beacon says which:
+  `CF15 base layer ON heap A->B maxalloc C->D`.
+- **`GET /get` carries `X-heap` and `X-maxalloc`** (free heap, largest block).
+- **A sprite must not sit where the face redraws itself** (a clock's box, a
+  scroller): the redraw goes to the panel and wipes the sprite's pixels there
+  until its next frame. The worker's `opaque-overlap` rule already forbids it.
+- **A setup `image` with a see-through index** is drawn with those pixels
+  skipped, so it shows whatever the elements before it drew.
+- The arithmetic (the transition names, the dissolve's order, what a sprite
+  line becomes) is `firmware/lib/cw-baselayer/BaseLayerCore.h`, Arduino-free
+  and host tested in `test/test_native_baselayer`.
+- During a wipe or a dissolve the loop is blocked for about a third of a
+  second. The clock does not tick in it; OTA and the web server wait.
 
 ## The refresh loop (clockwise#11)
 

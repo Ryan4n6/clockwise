@@ -25,6 +25,31 @@ void Clockface::setup(CWDateTime *dateTime)
 {
   this->_dateTime = dateTime;
   cwMeasureTextHook() = &measureTextBoundsHook;
+
+  // The base layer (clockwise#21). Made HERE, not in the constructor and not
+  // as a static: this runs after WiFi and NTP are up, so the 8 KB comes out of
+  // what they left and can never be the reason they failed to start (the DIAG
+  // note at the top of this file is about exactly that kind of allocation).
+  // If it is not there, nothing is installed and the panel is drawn directly,
+  // as it always was.
+  if (_layer == nullptr)
+  {
+    const uint32_t freeBefore = ESP.getFreeHeap(), maxBefore = ESP.getMaxAllocHeap();
+    BaseLayer *layer = new BaseLayer(_display);
+    if (layer->ok())
+    {
+      _layer = layer;
+      Locator::provide(_layer);
+    }
+    else
+    {
+      delete layer;
+    }
+    DBG((String("CF15 base layer ") + (_layer ? "ON" : "OFF, no memory") +
+         " heap " + String(freeBefore) + "->" + String(ESP.getFreeHeap()) +
+         " maxalloc " + String(maxBefore) + "->" + String(ESP.getMaxAllocHeap())).c_str());
+  }
+
   drawSplashScreen(0xFFE0, "Downloading");
 
   if (deserializeDefinition()) {
@@ -126,6 +151,9 @@ void Clockface::refetchCanvas()
     const char *face = doc["face"] | "";
     const bool sameFace = (face[0] != '\0' && _lastFace == face);
     _lastFace = face;
+    // And a transition plays on a change of face only (clockwise#21): the
+    // weather ticking a degree must not wipe the panel.
+    _faceChanged = !sameFace;
 
     _carriedScrollers.clear();
     if (sameFace) {
@@ -434,6 +462,12 @@ void Clockface::refreshDateTime()
 void Clockface::clockfaceSetup()
 {
 
+  // With a base layer the new document is drawn OFF SCREEN and shown below
+  // (clockwise#21): the panel keeps the last face until then, and the clear
+  // on the next line never reaches it. Without one this is the old clear and
+  // redraw, blink included.
+  if (_layer) _layer->setLive(false);
+
   // Clear screen
   Locator::getDisplay()->fillRect(0, 0, 64, 64, doc["bgColor"].as<const uint16_t>());
 
@@ -460,7 +494,21 @@ void Clockface::clockfaceSetup()
   // Draw Date/Time
   refreshDateTime();
 
-  // Create sprites
+  // Show it. A new face arrives the way its document asks (`transition`:
+  // "wipe", "dissolve", anything else a cut); new content on the face already
+  // up is always a cut, and since nothing was cleared a cut only changes the
+  // pixels that differ. From here on draws are live again: the clock's tick
+  // and the scrollers go to the layer and the panel together.
+  if (_layer)
+  {
+    const uint8_t how = _faceChanged ? transitionFromName(doc["transition"].as<const char *>())
+                                     : (uint8_t)TRANSITION_CUT;
+    _layer->show(how);
+    _layer->setLive(true);
+  }
+
+  // Create sprites. After the show, on purpose: a sprite is drawn on the
+  // panel over the layer, never into it.
   createSprites();
 
   // Collect the text elements that overflow their box. Must run after
@@ -512,7 +560,9 @@ void Clockface::handleSpriteAnimation(std::shared_ptr<CustomSprite>& sprite) {
         handleSpriteMovement(sprite);
 
         // Render the frame of the sprite
-        renderImage(doc["sprites"][sprite->_spriteReference][sprite->_currentFrame]["image"].as<const char *>(), sprite->getX(), sprite->getY());
+        // On the panel, over the base layer: only the frame's opaque pixels
+        // are the sprite's, the rest is put back from the layer (clockwise#21).
+        renderImage(doc["sprites"][sprite->_spriteReference][sprite->_currentFrame]["image"].as<const char *>(), sprite->getX(), sprite->getY(), _layer, true);
 
         sprite->_currentFrameCount += 1;
         sprite->_lastMillisSpriteFrames = millis();
@@ -553,13 +603,22 @@ void Clockface::handleSpriteMovement(std::shared_ptr<CustomSprite>& sprite) {
         int8_t drawWidth = sprite->getWidth() + max(oldX, newX) - originX;
         int8_t drawHeight = sprite->getHeight() + max(oldY, newY) - originY;
 
-        // Erase the previous position
-        Locator::getDisplay()->fillRect(
-            originX,
-            originY,
-            drawWidth,
-            drawHeight,
-            doc["bgColor"].as<const uint16_t>());
+        // Erase the previous position: put back what the face drew there.
+        // (Filling with bgColor through the layer would paint the hole INTO
+        // the layer and lose what was under the sprite for good.)
+        if (_layer)
+        {
+          _layer->restore(originX, originY, drawWidth, drawHeight);
+        }
+        else
+        {
+          Locator::getDisplay()->fillRect(
+              originX,
+              originY,
+              drawWidth,
+              drawHeight,
+              doc["bgColor"].as<const uint16_t>());
+        }
 
         if (progress <= 1) {
             // Update the sprite's position
