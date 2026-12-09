@@ -196,11 +196,11 @@ Point the panel at it by flipping one pref, and point it back the same way. The
 moon face is never touched, so restoring does not need a redeploy:
 
 ```bash
-curl -X POST "http://192.168.1.245/set?canvasFile=hostile"
-curl -X POST "http://192.168.1.245/restart" && curl -s -o /dev/null http://192.168.1.245/get
+curl -X POST "http://192.168.20.139/set?canvasFile=hostile"
+curl -X POST "http://192.168.20.139/restart" && curl -s -o /dev/null http://192.168.20.139/get
 # ... verify ...
-curl -X POST "http://192.168.1.245/set?canvasFile=moon"
-curl -X POST "http://192.168.1.245/restart" && curl -s -o /dev/null http://192.168.1.245/get
+curl -X POST "http://192.168.20.139/set?canvasFile=moon"
+curl -X POST "http://192.168.20.139/restart" && curl -s -o /dev/null http://192.168.20.139/get
 ```
 
 **A pref change does nothing until the device actually reboots.** The running
@@ -234,7 +234,7 @@ copies had already silently drifted apart once.
 
 ```bash
 cd firmware
-FW_NAME=MOONRFSH PLATFORMIO_UPLOAD_PORT=192.168.1.245 \
+FW_NAME=MOONRFSH PLATFORMIO_UPLOAD_PORT=192.168.20.139 \
   ~/.platformio-venv/bin/pio run -e ota -t upload
 ```
 
@@ -243,5 +243,5 @@ when mDNS does not cross your subnet. `FW_NAME` is required (it feeds
 `-D CW_FW_NAME`) and is how you confirm afterwards which build is running:
 
 ```bash
-ssh pi@100.105.25.23 "curl -s -D - -o /dev/null http://192.168.1.245/get" | grep -i 'CW_FW\|canvas'
+ssh pi@100.105.25.23 "curl -s -D - -o /dev/null http://192.168.20.139/get" | grep -i 'CW_FW\|canvas'
 ```

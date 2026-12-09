@@ -114,7 +114,7 @@ See `CHECKLIST.md` — manual today. Cutting a `releases/1.x.x` branch triggers 
 
 ## Known device
 
-Ryan's clock is at `192.168.1.245`. Settings UI: http://192.168.1.245/. Running `1.4.2` / `CW_SPLASHFIX` on `cw-cf-0x07` (Canvas), pointed at the panel worker. The worker rotates four faces (moon, weather, agenda, gameday) on five minute slots, with anything at urgency 5 or over holding the panel instead; the note here that weather rests permanently is obsolete as of moon-canvas#12, which added the time term the resolver never had. `CW_SPLASHFIX` carries clockwise#15 (scroller state survives a content change when the document's `face` is unchanged), clockwise#16 (renderText erases the PREVIOUS extent, so a narrowing string cannot leave a ghost), clockwise#17 (`GET /measure`), clockwise#18 (`SCROLL_TICKER`) and clockwise#19 (an error splash can no longer stick).
+Ryan's clock is at `192.168.20.139` (`clockwise.local`, reserved on the IoT VLAN since 2026-12-09; it was `192.168.1.245`). Settings UI: http://192.168.20.139/. Running `1.4.2` / `CW_NETGRACE` (read from `/get` 2026-12-09; it was `CW_SPLASHFIX`) on `cw-cf-0x07` (Canvas), pointed at the panel worker. The worker rotates four faces (moon, weather, agenda, gameday) on five minute slots, with anything at urgency 5 or over holding the panel instead; the note here that weather rests permanently is obsolete as of moon-canvas#12, which added the time term the resolver never had. `CW_SPLASHFIX` carries clockwise#15 (scroller state survives a content change when the document's `face` is unchanged), clockwise#16 (renderText erases the PREVIOUS extent, so a narrowing string cannot leave a ghost), clockwise#17 (`GET /measure`), clockwise#18 (`SCROLL_TICKER`) and clockwise#19 (an error splash can no longer stick).
 
 **A splash on the panel is not always a live failure.** The etag skip used to ask
 only whether the DOCUMENT had changed, so anything painted over the face survived
@@ -169,8 +169,8 @@ The moon worker also serves `/hostile.json`, a deliberately hostile test face (l
 The laptop is not always on that LAN. Reach the device through the pi-hole over Tailscale:
 
 ```bash
-ssh pi@100.105.25.23 "curl -s -D - -o /dev/null http://192.168.1.245/get" | grep -i canvas
-ssh pi@100.105.25.23 "curl -s -X POST http://192.168.1.245/restart"
+ssh pi@100.105.25.23 "curl -s -D - -o /dev/null http://192.168.20.139/get" | grep -i canvas
+ssh pi@100.105.25.23 "curl -s -X POST http://192.168.20.139/restart"
 ```
 
 `restore-matrix.sh` in `~/Projects/moon-canvas` puts the canvas prefs back to their pre-moon state.
